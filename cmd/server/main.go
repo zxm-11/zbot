@@ -30,6 +30,7 @@ import (
 	"github.com/Q1mi/kbot/internal/runtime/promptcache"
 	"github.com/Q1mi/kbot/internal/runtime/retriever"
 	"github.com/Q1mi/kbot/internal/runtime/sandbox"
+	"github.com/Q1mi/kbot/internal/runtime/tooling"
 )
 
 // @title           kbot API
@@ -84,10 +85,19 @@ func main() {
 	embedder, err := retriever.NewEmbedder(cfg.EmbedderKind, cfg.EmbedderDim, cfg.LLMBaseURL, cfg.LLMAPIKey, cfg.EmbedderModel)
 	must(err)
 	// jobsClient 作为 KB ingest 的异步投递器:SyncMarkdownFolder → 入队 → worker 落 kb_chunks。
-	sandboxClient, err := sandbox.NewClientWithTimeout(cfg.SandboxRunnerURL, cfg.SandboxRunnerToken, cfg.SandboxRunnerTimeout)
-	must(err)
+	var sandboxRunner tooling.SandboxRunner
+	readinessChecks := []api.ReadinessCheck{
+		{Name: "postgres", Check: db.Ping},
+		{Name: "redis", Check: func(ctx context.Context) error { return rds.Ping(ctx).Err() }},
+	}
+	if !cfg.DisableSandboxRunner {
+		client, err := sandbox.NewClientWithTimeout(cfg.SandboxRunnerURL, cfg.SandboxRunnerToken, cfg.SandboxRunnerTimeout)
+		must(err)
+		sandboxRunner = client
+		readinessChecks = append(readinessChecks, api.ReadinessCheck{Name: "sandbox-runner", Check: client.Check})
+	}
 	platformService := platform.NewServiceWithSandboxRunner(db, rds, cfg.JWTKeyBytes(), publisher, embedder, jobsClient,
-		sandboxClient, []byte(cfg.CredentialEncryptionKey))
+		sandboxRunner, []byte(cfg.CredentialEncryptionKey))
 	endpointPolicy := tool.NewEndpointPolicy(cfg.ToolAllowedHosts, cfg.ToolAllowPrivateNetwork)
 	platformService.Tool.ConfigureEndpointPolicy(endpointPolicy)
 	platformService.ModelConfig.ConfigureEndpointPolicy(endpointPolicy)
@@ -207,11 +217,7 @@ func main() {
 			OTLPEndpoint: cfg.OTLPEndpoint, LangfuseUIURL: cfg.LangfuseUIURL,
 			LangfuseProjectID: cfg.LangfuseProjectID,
 		}).
-		SetReadiness(
-			api.ReadinessCheck{Name: "postgres", Check: db.Ping},
-			api.ReadinessCheck{Name: "redis", Check: func(ctx context.Context) error { return rds.Ping(ctx).Err() }},
-			api.ReadinessCheck{Name: "sandbox-runner", Check: sandboxClient.Check},
-		)
+		SetReadiness(readinessChecks...)
 
 	srv := &http.Server{
 		Addr:              cfg.Addr,

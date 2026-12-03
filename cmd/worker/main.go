@@ -32,6 +32,7 @@ import (
 	"github.com/Q1mi/kbot/internal/runtime/llm"
 	"github.com/Q1mi/kbot/internal/runtime/retriever"
 	"github.com/Q1mi/kbot/internal/runtime/sandbox"
+	"github.com/Q1mi/kbot/internal/runtime/tooling"
 )
 
 // archiveBucket 是冷分区归档的对象存储桶。
@@ -60,12 +61,16 @@ func main() {
 	if err != nil {
 		log.Fatalf("build embedder: %v", err)
 	}
-	sandboxClient, err := sandbox.NewClientWithTimeout(cfg.SandboxRunnerURL, cfg.SandboxRunnerToken, cfg.SandboxRunnerTimeout)
-	if err != nil {
-		log.Fatalf("build sandbox runner client: %v", err)
+	var sandboxRunner tooling.SandboxRunner
+	if !cfg.DisableSandboxRunner {
+		client, err := sandbox.NewClientWithTimeout(cfg.SandboxRunnerURL, cfg.SandboxRunnerToken, cfg.SandboxRunnerTimeout)
+		if err != nil {
+			log.Fatalf("build sandbox runner client: %v", err)
+		}
+		sandboxRunner = client
 	}
 	plat := platform.NewServiceWithSandboxRunner(db, rds, cfg.JWTKeyBytes(), prompt.NoopPublisher{}, embedder, nil,
-		sandboxClient, []byte(cfg.CredentialEncryptionKey))
+		sandboxRunner, []byte(cfg.CredentialEncryptionKey))
 	endpointPolicy := tool.NewEndpointPolicy(cfg.ToolAllowedHosts, cfg.ToolAllowPrivateNetwork)
 	plat.Tool.ConfigureEndpointPolicy(endpointPolicy)
 	plat.ModelConfig.ConfigureEndpointPolicy(endpointPolicy)

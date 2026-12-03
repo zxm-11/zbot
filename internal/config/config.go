@@ -20,6 +20,7 @@ type Config struct {
 	RedisURL    string // Redis 连接串
 
 	// 独立代码执行 Sandbox Runner。
+	DisableSandboxRunner    bool
 	SandboxRunnerURL        string
 	SandboxRunnerToken      string
 	SandboxRunnerTimeout    time.Duration
@@ -88,6 +89,7 @@ func Load() Config {
 		CORSAllowedOrigins:      splitList(getenv("KBOT_CORS_ALLOWED_ORIGINS", "http://localhost:8080,http://localhost:5173")),
 		DatabaseURL:             getenv("KBOT_DATABASE_URL", "postgres://kbot:kbot@localhost:5432/kbot?sslmode=disable"),
 		RedisURL:                getenv("KBOT_REDIS_URL", "redis://localhost:6379/0"),
+		DisableSandboxRunner:    strings.EqualFold(os.Getenv("KBOT_DISABLE_SANDBOX_RUNNER"), "true"),
 		SandboxRunnerURL:        getenv("KBOT_SANDBOX_RUNNER_URL", "http://localhost:8081"),
 		SandboxRunnerToken:      os.Getenv("KBOT_SANDBOX_RUNNER_TOKEN"),
 		SandboxRunnerTimeout:    getenvDuration("KBOT_SANDBOX_TIMEOUT", 30*time.Second) + 30*time.Second,
@@ -156,10 +158,10 @@ func (c Config) Validate() error {
 	if c.CredentialEncryptionKey == "" {
 		missing = append(missing, "KBOT_CREDENTIAL_ENCRYPTION_KEY")
 	}
-	if c.SandboxRunnerURL == "" {
+	if !c.DisableSandboxRunner && c.SandboxRunnerURL == "" {
 		missing = append(missing, "KBOT_SANDBOX_RUNNER_URL")
 	}
-	if c.SandboxRunnerToken == "" {
+	if !c.DisableSandboxRunner && c.SandboxRunnerToken == "" {
 		missing = append(missing, "KBOT_SANDBOX_RUNNER_TOKEN")
 	}
 	if len(missing) > 0 {
@@ -173,7 +175,7 @@ func (c Config) Validate() error {
 	if len(c.CredentialEncryptionKey) < 32 {
 		return fmt.Errorf("KBOT_CREDENTIAL_ENCRYPTION_KEY 长度至少需要32字符")
 	}
-	if len(c.SandboxRunnerToken) < 32 {
+	if !c.DisableSandboxRunner && len(c.SandboxRunnerToken) < 32 {
 		return fmt.Errorf("KBOT_SANDBOX_RUNNER_TOKEN 长度至少需要32字符")
 	}
 	if c.WebhookSecret != "" && len(c.WebhookSecret) < 32 {

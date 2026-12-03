@@ -1,0 +1,68 @@
+name: zbot-ecs-lab
+
+services:
+  db:
+    image: zbot-ecs/pgvector:pg16
+    pull_policy: never
+    restart: unless-stopped
+    environment:
+      POSTGRES_USER: kbot
+      POSTGRES_DB: kbot
+      POSTGRES_PASSWORD: ${ZBOT_POSTGRES_PASSWORD:?Set ZBOT_POSTGRES_PASSWORD}
+    healthcheck:
+      test: ["CMD", "pg_isready", "-U", "kbot", "-d", "kbot"]
+      interval: 3s
+      timeout: 3s
+      retries: 20
+    volumes:
+      - pgdata:/var/lib/postgresql/data
+
+  redis:
+    image: zbot-ecs/redis:7-alpine
+    pull_policy: never
+    restart: unless-stopped
+    command: ["redis-server", "--appendonly", "yes"]
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 3s
+      timeout: 3s
+      retries: 20
+    volumes:
+      - redisdata:/data
+
+  migrate:
+    image: zbot-ecs/migrate:local
+    pull_policy: never
+    environment:
+      KBOT_DATABASE_URL: &database_url postgres://kbot:${ZBOT_POSTGRES_PASSWORD:?Set ZBOT_POSTGRES_PASSWORD}@db:5432/kbot?sslmode=disable
+    command: ["-up"]
+    depends_on:
+      db:
+        condition: service_healthy
+
+  app:
+    image: zbot-ecs/app:local
+    pull_policy: never
+    restart: unless-stopped
+    ports:
+      - "127.0.0.1:8080:8080"
+    environment:
+      KBOT_ENVIRONMENT: staging
+      KBOT_CORS_ALLOWED_ORIGINS: http://localhost:8080,http://127.0.0.1:8080
+      KBOT_DATABASE_URL: *database_url
+      KBOT_REDIS_URL: redis://redis:6379/0
+      KBOT_DISABLE_SANDBOX_RUNNER: "true"
+      KBOT_JWT_SECRET_KEY: ${KBOT_JWT_SECRET_KEY:?Set KBOT_JWT_SECRET_KEY}
+      KBOT_CREDENTIAL_ENCRYPTION_KEY: ${KBOT_CREDENTIAL_ENCRYPTION_KEY:?Set KBOT_CREDENTIAL_ENCRYPTION_KEY}
+      KBOT_AUTOSEED_ADMIN: ${KBOT_AUTOSEED_ADMIN:-false}
+      KBOT_AUTOSEED_ADMIN_EMAIL: admin@zbot.local
+      KBOT_AUTOSEED_ADMIN_PASSWORD: ${KBOT_AUTOSEED_ADMIN_PASSWORD:-}
+    depends_on:
+      migrate:
+        condition: service_completed_successfully
+      redis:
+        condition: service_healthy
+
+volumes:
+  pgdata:
+  redisdata:

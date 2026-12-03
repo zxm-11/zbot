@@ -76,12 +76,9 @@ func NewService(db *pgxpool.Pool, rds *redis.Client, jwtKey []byte, pub prompt.P
 		sandbox.New(sandbox.DefaultConfig()), credentialKeys...)
 }
 
-// NewServiceWithSandboxRunner 为 server/worker 注入独立 Runner 客户端。
+// NewServiceWithSandboxRunner 为 server/worker 注入独立 Runner 客户端。nil 禁用代码执行。
 // 内存单元测试继续通过 NewService 使用进程内实现。
 func NewServiceWithSandboxRunner(db *pgxpool.Pool, rds *redis.Client, jwtKey []byte, pub prompt.Publisher, embedder retriever.Embedder, kbEnqueuer kb.TaskEnqueuer, sb tooling.SandboxRunner, credentialKeys ...[]byte) *Service {
-	if sb == nil {
-		sb = sandbox.New(sandbox.DefaultConfig())
-	}
 	// server/worker 使用 PostgreSQL，无 db 的单元测试使用内存存储。
 	var (
 		iamStore    iam.Store
